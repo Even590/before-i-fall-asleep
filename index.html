@@ -311,7 +311,11 @@ const pages=[
 function button(k,txt,fn,gold=false){let b=document.createElement('button');b.textContent=txt;b.id=k;if(gold)b.className='gold';b.onclick=fn;$('footer').appendChild(b)}
 function openPanel(n,i=0){
  if(!['play','home'].includes(mode))return;
- if(mode==='play'&&!panel){clearInputs();ac?.suspend().catch(()=>{});pulse(0)}
+ if(mode==='play'&&!panel){
+  const holdingSpace=G.hold&&keys.has('Space');
+  clearInputs();if(holdingSpace)keys.add('Space');
+  ac?.suspend().catch(()=>{});pulse(0)
+ }
  else if(mode==='home')ui();
  panel=n;page=i;$('panel').hidden=false;$('tools').hidden=true;$('footer').replaceChildren();$('nav').hidden=n!=='notes';
  $('category').textContent=n==='notes'?'Bedside journal':n==='pause'?'The night is still':'Preferences';
@@ -332,7 +336,7 @@ function openPanel(n,i=0){
 }
 function closePanel(){
  panel='';$('panel').hidden=true;$('tools').hidden=false;
- if(mode==='play'){ac?.resume().catch(()=>{});G.grace=.7;G.peek=false;sync()}
+ if(mode==='play'){ac?.resume().catch(()=>{});G.grace=.7;G.peek=false;if(keys.has('Space'))breath(true);sync()}
  else ui()
 }
 $('previous').onclick=()=>openPanel('notes',page-1);
@@ -430,10 +434,14 @@ function trigger(id,variant){
  }
  if(e.contact){e.duration=rnd(4.55,5.8);pulse([80,80,120])}
  if(e.vision){G.cover=false;G.peek=false;G.shut=![25,26,27,28].includes(id);e.duration=id===28?65:6.6;G.camX=G.toX=400;G.camY=G.toY=222}
- if([24,27,29].includes(id)){
+ if([25,26,28].includes(id)){
+  // A mouse press from before a forced awakening no longer owns the eyelids.
+  for(const p of down.values())if(p.kind==='press')p.kind='beforeAwakening'
+ }
+ if([24,26,27,29].includes(id)){
   e.dreamEyes=true;
   // These two apparitions can be seen through already closed eyes.
-  e.projected=id!==27;
+  e.projected=id===24||id===29;
   for(const p of down.values())if(p.kind==='press')p.kind='heldIntoDream'
  }
  if(id===12)e.quote='「一……」';
@@ -446,11 +454,7 @@ function trigger(id,variant){
  if(id===28){G.dawn=true;G.lamp=0;G.noticeTime=0}
  if(id===27)G.toY=VH/2+2;
  if(id===26)lookAt(590,226);
- if(id===25){
-  lookAt(600,226);
-  // A press from before the forced awakening must not reopen eyes closed with E.
-  for(const p of down.values())if(p.kind==='press')p.kind='beforeMirror'
- }
+ if(id===25)lookAt(600,226);
  G.fear=clamp(G.fear+(e.watch?.04:e.contact?.2:.12));
  heard(calls[id],1.55);
  e.source=soundEvent(...audible[id]);sync()
@@ -511,12 +515,14 @@ function closeDreamEyes(){
  G.peek=false;shut(true);sync()
 }
 function holdingIntoDream(){return Array.from(down.values()).some(p=>p.kind==='heldIntoDream')}
+function heldBeforeAwakening(){return Array.from(down.values()).some(p=>p.kind==='beforeAwakening')}
 const mirrorHold=4;
 function dreamPrompt(){
  const e=G.e;
  if(e?.dreamEyes){
   if(G.peek)return '停止偷看，保持閉眼';
   if(e.t<.65||holdingIntoDream())return '';
+  if(e.id===26&&!G.shut&&heldBeforeAwakening())return '放開左鍵，再點一下閉眼';
   if(!G.shut)return touch?'點「閉眼」':'點一下滑鼠左鍵閉眼';
   if(e.projected&&e.t<e.duration-1.4)return touch?'可點「閉緊」':'點一下左鍵，閉緊雙眼';
   return ''
@@ -525,16 +531,15 @@ function dreamPrompt(){
   if(G.peek)return '停止偷看，保持閉眼';
   if(G.shut)return '保持閉眼　'+Math.ceil(mirrorHold-e.focus)+' 秒';
   if(e.t<.55)return '';
-  const held=Array.from(down.values()).some(p=>p.kind==='beforeMirror');
+  const held=heldBeforeAwakening();
   const action=touch?'點「閉眼」，不要偷看':held?'先放開左鍵，再按住閉眼':'按住滑鼠左鍵閉眼，不要偷看';
   return '房間左右顛倒了……\n'+action
  }
  if(!e?.vision||G.peek)return '';
- if(e.id===26&&e.t>1.15&&!G.shut)return '再閉一次眼';
  if(e.id!==28)return '';
  if(G.cover)return '掀開棉被';
  if(e.found)return G.shut?'':(touch?'點「閉眼」，保持兩秒':'按住滑鼠左鍵，閉眼兩秒');
- if(G.shut)return '睜眼查看房間';
+ if(G.shut)return touch?'點「睜眼」查看房間':'按 E 或放開左鍵睜眼';
  if(e.t<3&&!e.misses)return '';
  if(!doorHint(e))return '點一下和昨晚不同的地方';
  if(G.camX+VW/2<708)return touch?'往左滑，看看右邊的牆 →':'把視線移向右邊的牆 →';
@@ -549,7 +554,7 @@ function eventTick(dt){
   if(e.focus>=1)return resolve();
   if(t>=e.next){e.next+=rnd(3.5,5.2);heard(calls[id],1.45);soundEvent(...audible[id])}
   if(t>10.8&&!e.flags.warning){e.flags.warning=1;G.fear=clamp(G.fear+.12)}
-  if(t>16&&e.focus<.02)return harm('那個聲音響了很久，最後停在我的枕邊。');
+  if(t>16&&(!e.aim||t>18))return harm('那個聲音響了很久，最後停在我的枕邊。');
   return
  }
  if(e.vision){
@@ -695,10 +700,13 @@ function aimed(id){
  let [x,y]=world(mouse.u,mouse.v);
  return mouse.valid&&hit(x,y,id)||hit(lens.x,lens.y,id)
 }
+function lampHit(x,y){
+ return !G.e?.vision&&x<99&&y>188&&y<367&&!(G.e?.watch&&hit(x,y,G.e.id))
+}
 function inspect(u,v){
  const [x,y]=world(u,v);
  if(G.e?.id===28){inspectDream(x,y);return}
- if(x<99&&y>188&&y<367&&G.e?.id!==25){
+ if(lampHit(x,y)){
   if(!G.lightCD){G.lamp=4.7;G.lightCD=7.4;play('latch',.5);G.wake=clamp(G.wake+.18)}
   else if(G.lamp){G.lamp=0;play('latch',.5)}else play('click',.16);
   return
@@ -717,7 +725,10 @@ function toggleEyes(){
  else shut(!G.shut)
 }
 function quilt(){
- if(G.e?.id===17&&!G.shut){G.cover=false;play('cloth',.8);resolve();return}
+ if(G.e?.id===17){
+  if(G.shut){note('先睜眼，再掀被',1.8);sync();return}
+  G.cover=false;play('cloth',.8);resolve();return
+ }
  if(!G.cover&&G.heat>7.5){pulse(55);return}
  G.cover=!G.cover;G.peek=false;play('cloth',.54,0,G.cover?.94:1.18);sync()
 }
@@ -737,7 +748,7 @@ cv.addEventListener('pointerdown',e=>{
  if(!mobile){
   if(G.e?.dreamEyes){p.kind='dreamPress';closeDreamEyes();return}
   let [x,y]=world(u,v);
-  if(!G.shut&&!G.cover&&((G.e?.id!==28&&x<99&&y>188&&y<367)||G.e?.id===28&&!G.e.found||G.e?.watch&&hit(x,y,G.e.id))){
+  if(!G.shut&&!G.cover&&(lampHit(x,y)||G.e?.id===28&&!G.e.found||G.e?.watch&&hit(x,y,G.e.id))){
    p.kind='inspect';inspect(u,v)
   }else{p.kind='press';shut(true)}
  }
@@ -755,13 +766,13 @@ cv.addEventListener('pointermove',e=>{
   G.look=null;mouse={u,v,valid:true};
   let amount=G.peek?.28:1;
   lookAt(400+(u-.5)*(800-VW)*amount,225+(v-.5)*(450-VH)*amount);
-  let [x,y]=world(u,v);cv.style.cursor=(!G.peek&&!G.e?.dreamEyes&&(G.e?.id===28?!G.e.found&&doorHit(x,y):x<99&&y>188&&y<367))?'pointer':'crosshair'
+  let [x,y]=world(u,v);cv.style.cursor=(!G.peek&&(G.e?.id===28?!G.e.found&&doorHit(x,y):lampHit(x,y)))?'pointer':'crosshair'
  }
 });
 function release(e,cancel=false){
  let p=down.get(e.pointerId);down.delete(e.pointerId);if(!allowed()||!p)return;
  if(p.kind==='look'&&!p.moved&&!G.shut&&!G.cover&&!cancel)inspect(p.u,p.v);
- if(p.kind==='press'&&!(G.e?.id===30||G.e?.id===28&&!G.e.found))shut(false);
+ if(p.kind==='press'&&G.e?.id!==30)shut(false);
  if(p.kind==='peek')peek(false);
  if(p.kind==='breath')breath(false)
 }
@@ -792,8 +803,9 @@ window.addEventListener('keyup',e=>{
  if(e.code==='Space')breath(false);if(e.code.startsWith('Shift'))peek(false)
 });
 window.addEventListener('resize',sizeScene);
-window.addEventListener('blur',()=>{if(allowed())openPanel('pause')});
-document.addEventListener('visibilitychange',()=>{if(document.hidden&&allowed())openPanel('pause')});
+function pauseOnBlur(){if(allowed())openPanel('pause');keys.clear()}
+window.addEventListener('blur',pauseOnBlur);
+document.addEventListener('visibilitychange',()=>{if(document.hidden)pauseOnBlur()});
 $('start').onclick=$('again').onclick=begin;$('back').onclick=home;
 // Keep finger taps responsive immediately after a pan, even if the browser suppresses click.
 for(const button of $('tools').querySelectorAll('button')){
@@ -1238,7 +1250,7 @@ const remedies=[null,
  '聽見自己的聲音指路時，繼續閉眼約九秒。別跟著它的指示看窗戶或睜眼。',
  '房間變黑白時，點一下左鍵或點「閉緊」讓畫面暗下來。若已按住左鍵就繼續按住，從異象開始算約七秒內別偷看。',
  '窗和門左右對調時，重新閉眼四秒，等倒數消失。滑鼠左鍵若已按住，先放開再按住。手機點一下「閉眼」。',
- '看見多出來的門，立刻再閉眼約七秒。別點門把，也別偷看哪一扇才是真的。',
+ '看見多出來的門，放開原本按住的左鍵，再點一下閉眼。手機點「閉眼」。約七秒內別偷看。',
  '天花板上出現床時，點一下左鍵或點「閉眼」。若左鍵已按住，繼續按住就會閉眼。約七秒內別偷看。',
  '天亮後右側房門消失，點原本有門的空牆。手機可往左滑找到右牆。門重現後閉眼約兩秒，別蒙被或偷看。',
  '從上方看見自己躺在床上時，點一下左鍵或點「閉緊」。若左鍵已按住，繼續按住即可。約七秒內別偷看。',
