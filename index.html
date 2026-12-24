@@ -306,7 +306,7 @@ const pages=[
 ['遠處的動靜','<p>聽見<strong>物件自己在動</strong>，睜眼找到它，移到眼前或點著凝視，直到那圈細線合起來。偷看沒用。</p><p>鉸鏈在衣櫃，敲擊在窗邊，轉動的門把在右側。衣架在外套上面，刮擦聲在床尾，頭頂還有吊扇。</p><p>聲音如果來自<strong>枕邊</strong>，即使像在敲窗，也別睜眼。</p>'],
 ['當它靠近','<p><strong>腳步、人聲或影子靠近時立刻閉眼。</strong>它安靜下來時，可能只是在等你。有時候腳步聲走遠了，床還是歪的。</p><p>如果它貼到耳邊，有氣息、觸感或<strong>第二道呼吸</strong>，閉眼並屏息到它離開。最多八秒，別太早開始。</p><p>偷看只看一眼。它停下來聽的時候，再看就來不及了。</p>'],
 ['棉被下面','<p>害怕時可以蓋住頭，暫時避開它，也能讓心跳平穩。被子裡聽不清楚，悶久了會喘氣。</p><p>如果有東西<strong>在棉被裡從腳底往上爬</strong>，馬上睜眼，按棉被把它掀開。</p><p>別弄混了。床墊從外側往下陷，代表它還在外面。</p>'],
-['醒來以前','<p>閉眼還看得見房間，繼續閉眼。若窗和門左右對調，<strong>重新閉眼四秒，別偷看</strong>。若多出一道門，或天花板上有人，也要再閉一次眼。</p><p>如果天亮了，先<strong>找出房間裡不對的地方，點它，然後再閉眼</strong>。</p><p>如果還聽得見別人的呼吸，不論畫面叫你做什麼，都別碰。</p>']
+['醒來以前','<p>看見黑白房間、從上方看見自己，或天花板多了一張床，<strong>點一下左鍵閉眼</strong>。已經按住就別放。手機點「閉緊」或「閉眼」。</p><p>窗和門左右對調時，重新閉眼四秒。若多出一道門，也要再閉一次眼。</p><p>天亮時先找出房間裡不對的地方，點它，然後再閉眼。若「起床」按鈕出現時還有呼吸聲，什麼都別碰。</p>']
 ];
 function button(k,txt,fn,gold=false){let b=document.createElement('button');b.textContent=txt;b.id=k;if(gold)b.className='gold';b.onclick=fn;$('footer').appendChild(b)}
 function openPanel(n,i=0){
@@ -347,10 +347,10 @@ $('full').onclick=async()=>{try{if(document.fullscreenElement||document.webkitFu
 let lastIcon='';
 function sync(){
  if(!G)return;
- const closed=G.shut,q=G.cover,hot=G.e?.id===17,icon=closed?'open':'closed',signature=[closed,touch,q,hot].join();
+ const closed=G.shut,q=G.cover,hot=G.e?.id===17,projected=!!G.e?.projected,icon=closed&&!projected?'open':'closed',shortcut=closed&&!projected&&G.e?.dreamEyes?'E':'左鍵',signature=[closed,touch,q,hot,projected,shortcut].join();
  if(signature!==lastIcon){
   lastIcon=signature;$('eyeIcon').innerHTML=svg(icon);
-  $('eyeText').innerHTML=(closed?'睜眼':'閉眼')+(touch?'':'<small>左鍵</small>');
+  $('eyeText').innerHTML=(projected?'閉緊':closed?'睜眼':'閉眼')+(touch?'':'<small>'+shortcut+'</small>');
   $('quiltText').innerHTML=(q||hot?'掀被':'棉被')+(touch?'':'<small>右鍵</small>')
  }
  $('peek').classList.toggle('gone',!closed||q);$('peek').classList.toggle('on',G.peek);
@@ -430,6 +430,12 @@ function trigger(id,variant){
  }
  if(e.contact){e.duration=rnd(4.55,5.8);pulse([80,80,120])}
  if(e.vision){G.cover=false;G.peek=false;G.shut=![25,26,27,28].includes(id);e.duration=id===28?65:6.6;G.camX=G.toX=400;G.camY=G.toY=222}
+ if([24,27,29].includes(id)){
+  e.dreamEyes=true;
+  // These two apparitions can be seen through already closed eyes.
+  e.projected=id!==27;
+  for(const p of down.values())if(p.kind==='press')p.kind='heldIntoDream'
+ }
  if(id===12)e.quote='「一……」';
  if(id===18)e.quote='「起來了，早餐放在桌上。」';
  if(id===21)e.quote='「把眼睛睜開，看看我。」';
@@ -452,6 +458,7 @@ function trigger(id,variant){
 function stepOnce(e,tag,after,cb){if(e.t>=after&&!e.flags[tag]){e.flags[tag]=1;cb()}}
 function resolve(success=true){
  let e=G.e;if(!e)return;stop('event');G.e=null;G.look=null;G.pressure=0;G.noticeTime=0;
+ if(e.dreamEyes)for(const p of down.values())if(p.kind==='heldIntoDream'||p.kind==='dreamPress')p.kind='press';
  if(e.id===28){G.final=true;G.dawn=false;G.sleep=.957}
  if(e.id===17)G.flick=1;
  if(e.id===9||e.id===20){play('rebound',.76,e.side*.46,1.08);pulse([66,90,68])}
@@ -494,9 +501,26 @@ function inspectDream(x,y){
  sync()
 }
 function doorHit(x,y){return x>640&&x<776&&y>55&&y<390}
+function dreamLid(e){
+ return 1-smooth(e.t*.86)*(1-smooth((e.t-e.duration+1.4)/1.4))
+}
+function closeDreamEyes(){
+ const e=G.e;
+ // Resume the normal eyelid animation from the actual visible aperture.
+ if(e.projected){G.lid=dreamLid(e);e.projected=false}
+ G.peek=false;shut(true);sync()
+}
+function holdingIntoDream(){return Array.from(down.values()).some(p=>p.kind==='heldIntoDream')}
 const mirrorHold=4;
 function dreamPrompt(){
  const e=G.e;
+ if(e?.dreamEyes){
+  if(G.peek)return '停止偷看，保持閉眼';
+  if(e.t<.65||holdingIntoDream())return '';
+  if(!G.shut)return touch?'點「閉眼」':'點一下滑鼠左鍵閉眼';
+  if(e.projected&&e.t<e.duration-1.4)return touch?'可點「閉緊」':'點一下左鍵，閉緊雙眼';
+  return ''
+ }
  if(e?.id===25){
   if(G.peek)return '停止偷看，保持閉眼';
   if(G.shut)return '保持閉眼　'+Math.ceil(mirrorHold-e.focus)+' 秒';
@@ -506,7 +530,7 @@ function dreamPrompt(){
   return '房間左右顛倒了……\n'+action
  }
  if(!e?.vision||G.peek)return '';
- if([26,27].includes(e.id)&&e.t>1.15&&!G.shut)return '再閉一次眼';
+ if(e.id===26&&e.t>1.15&&!G.shut)return '再閉一次眼';
  if(e.id!==28)return '';
  if(G.cover)return '掀開棉被';
  if(e.found)return G.shut?'':(touch?'點「閉眼」，保持兩秒':'按住滑鼠左鍵，閉眼兩秒');
@@ -529,6 +553,9 @@ function eventTick(dt){
   return
  }
  if(e.vision){
+  if(e.dreamEyes&&t>=2&&!e.heldHandled&&holdingIntoDream()){
+   e.heldHandled=true;closeDreamEyes()
+  }
   if(id===25){
    if(G.shut&&!G.peek){
     e.focus+=dt;
@@ -685,6 +712,10 @@ function shut(b){
  if(!b){if(G.t-G.last<1.8)G.wake=clamp(G.wake+.25);G.last=G.t}
  sync()
 }
+function toggleEyes(){
+ if(G.e?.dreamEyes&&(G.e.projected||G.peek||!G.shut))closeDreamEyes();
+ else shut(!G.shut)
+}
 function quilt(){
  if(G.e?.id===17&&!G.shut){G.cover=false;play('cloth',.8);resolve();return}
  if(!G.cover&&G.heat>7.5){pulse(55);return}
@@ -704,6 +735,7 @@ cv.addEventListener('pointerdown',e=>{
  let p={kind:'look',mobile,u,v,x:G.toX,y:G.toY,at:G.t,closed:G.shut,moved:false};
  down.set(e.pointerId,p);cv.setPointerCapture(e.pointerId);
  if(!mobile){
+  if(G.e?.dreamEyes){p.kind='dreamPress';closeDreamEyes();return}
   let [x,y]=world(u,v);
   if(!G.shut&&!G.cover&&((G.e?.id!==28&&x<99&&y>188&&y<367)||G.e?.id===28&&!G.e.found||G.e?.watch&&hit(x,y,G.e.id))){
    p.kind='inspect';inspect(u,v)
@@ -723,7 +755,7 @@ cv.addEventListener('pointermove',e=>{
   G.look=null;mouse={u,v,valid:true};
   let amount=G.peek?.28:1;
   lookAt(400+(u-.5)*(800-VW)*amount,225+(v-.5)*(450-VH)*amount);
-  let [x,y]=world(u,v);cv.style.cursor=(!G.peek&&(G.e?.id===28?!G.e.found&&doorHit(x,y):x<99&&y>188&&y<367))?'pointer':'crosshair'
+  let [x,y]=world(u,v);cv.style.cursor=(!G.peek&&!G.e?.dreamEyes&&(G.e?.id===28?!G.e.found&&doorHit(x,y):x<99&&y>188&&y<367))?'pointer':'crosshair'
  }
 });
 function release(e,cancel=false){
@@ -738,9 +770,9 @@ for(let id of ['eye','quilt','breath','peek']){
   e.preventDefault();if(blocked())return;
   if(e.button===2){quilt();return}b.setPointerCapture(e.pointerId);
   down.set(e.pointerId,{kind:id});
-  if(id==='eye')shut(!G.shut);if(id==='peek')peek(true);if(id==='quilt')quilt();if(id==='breath')breath(true)
+  if(id==='eye')toggleEyes();if(id==='peek')peek(true);if(id==='quilt')quilt();if(id==='breath')breath(true)
  };
- b.onclick=e=>{if(e.detail===0&&!blocked()){if(id==='eye')shut(!G.shut);if(id==='quilt')quilt()}}
+ b.onclick=e=>{if(e.detail===0&&!blocked()){if(id==='eye')toggleEyes();if(id==='quilt')quilt()}}
 }
 window.addEventListener('pointerup',e=>release(e));window.addEventListener('pointercancel',e=>release(e,true));
 document.oncontextmenu=e=>e.preventDefault();
@@ -753,7 +785,7 @@ window.addEventListener('keydown',e=>{
  if(!['ShiftLeft','ShiftRight','Space','KeyE','KeyB'].includes(k))return;
  e.preventDefault();if(blocked())return;keys.add(k);
  if(k.startsWith('Shift'))peek(true);if(k==='Space')breath(true);
- if(k==='KeyE')shut(!G.shut);if(k==='KeyB')quilt()
+ if(k==='KeyE')toggleEyes();if(k==='KeyB')quilt()
 });
 window.addEventListener('keyup',e=>{
  if(!keys.has(e.code))return;keys.delete(e.code);if(!allowed())return;
@@ -1005,10 +1037,10 @@ function lids(p,t,dark=false){
 }
 function paint(){
  c.setTransform(1,0,0,1,0,0);let win=mode==='win'||mode==='end'&&G.sleep>=1,loss=mode==='loss'||mode==='end'&&!win;
- let t=G.t+G.fade,e=G.e,id=e?.id,through=[24,29,30].includes(id);
+ let t=G.t+G.fade,e=G.e,id=e?.id,through=e?.projected||id===30;
  box(0,0,W,H,'#040609');
  let eye=mode==='play'?G.lid:win?1-smooth((G.fade-1)/2.8):smooth((G.fade-4.5)/1.85);
- if(through)eye=1-smooth(e.t*.86)*(1-smooth((e.t-e.duration+1.4)/1.4));
+ if(through)eye=dreamLid(e);
  if(win||loss)eye=win?eye:Math.max(1-smooth(G.fade/2),eye);
  if(eye<.998||through){
   scene(t);
@@ -1204,12 +1236,12 @@ const remedies=[null,
  '床邊有人叫你睜眼時，保持閉眼約九秒。別照它的話做，連偷看也先忍住。',
  '鬧鐘夾著喘息聲時，繼續閉眼約九秒。不要睜眼確認時間，也不用伸手關掉鬧鐘。',
  '聽見自己的聲音指路時，繼續閉眼約九秒。別跟著它的指示看窗戶或睜眼。',
- '閉著眼卻看見褪色的房間時，維持閉眼約七秒。不要切換睜眼或偷看，等畫面自己暗下來。',
+ '房間變黑白時，點一下左鍵或點「閉緊」讓畫面暗下來。若已按住左鍵就繼續按住，從異象開始算約七秒內別偷看。',
  '窗和門左右對調時，重新閉眼四秒，等倒數消失。滑鼠左鍵若已按住，先放開再按住。手機點一下「閉眼」。',
  '看見多出來的門，立刻再閉眼約七秒。別點門把，也別偷看哪一扇才是真的。',
- '看見天花板上的人，立刻重新閉眼約七秒。不要盯著它看，也別中途偷看。',
+ '天花板上出現床時，點一下左鍵或點「閉眼」。若左鍵已按住，繼續按住就會閉眼。約七秒內別偷看。',
  '天亮後右側房門消失，點原本有門的空牆。手機可往左滑找到右牆。門重現後閉眼約兩秒，別蒙被或偷看。',
- '從房間角落看見自己躺在床上時，繼續閉眼約七秒。不要切換視角或偷看，等畫面消失。',
+ '從上方看見自己躺在床上時，點一下左鍵或點「閉緊」。若左鍵已按住，繼續按住即可。約七秒內別偷看。',
  '畫面寫著「天亮了」卻還有呼吸聲時，別按「起床」。保持原來的動作，不做任何新操作，等約七秒。'
 ];
 function displayArchive(){
